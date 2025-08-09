@@ -1,0 +1,55 @@
+# school_management_app/docker-compose.yml
+version: '3.3' # Spécifie la version du format Docker Compose
+
+services:
+  # Service de base de données PostgreSQL
+  db:
+    image: postgres:14-alpine # Utilise l'image officielle PostgreSQL version 14, la version alpine est plus légère
+    restart: always # Redémarre toujours le conteneur si un arrêt se produit
+    environment: # Variables d'environnement pour la configuration de PostgreSQL
+      POSTGRES_DB: school_db # Nom de la base de données à créer
+      POSTGRES_USER: user    # Nom d'utilisateur pour la base de données
+      POSTGRES_PASSWORD: password # Mot de passe de l'utilisateur
+    volumes:
+      - pgdata:/var/lib/postgresql/data # Volume persistant pour stocker les données de la BDD.
+                                        # Cela assure que vos données ne sont pas perdues si le conteneur est supprimé.
+    ports:
+      - "5432:5432" # Mappe le port 5432 du conteneur au port 5432 de votre machine hôte (optionnel, utile pour accéder à la BDD depuis l'extérieur du conteneur avec un outil comme DBeaver ou PgAdmin)
+
+  # Service Backend (FastAPI)
+  backend:
+    build: # Indique à Docker Compose de construire l'image à partir d'un Dockerfile
+      context: ./backend # Le contexte de build (où chercher le Dockerfile et le code source)
+      dockerfile: Dockerfile # Le nom du Dockerfile à utiliser
+    restart: always # Redémarre toujours le conteneur
+    env_file:
+      - ./backend/.env # Charge les variables d'environnement depuis un fichier .env dans le dossier backend
+    volumes:
+      # Volume pour les fichiers de sujets d'examen (persistant)
+      - ./data/subjects:/app/data/subjects # Mappe un dossier local au dossier /app/data/subjects dans le conteneur
+    ports:
+      - "8000:8000" # Mappe le port 8000 du conteneur (où FastAPI tourne) au port 8000 de votre hôte
+    depends_on:
+
+      - db # S'assure que le service 'db' démarre avant le 'backend'
+
+    # sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000" 
+    command: > # Commande à exécuter au démarrage du conteneur backend
+      sh -c "python -m alembic upgrade head && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  # Service Frontend (ReactJS avec Nginx)
+  frontend:
+    build:
+      context: ./frontend # Contexte de build pour le frontend
+      dockerfile: Dockerfile # Nom du Dockerfile
+    restart: always # Redémarre toujours le conteneur
+    ports:
+      - "8080:80" # Mappe le port 80 du conteneur (où Nginx sert l'app React) au port 8080 de votre hôte
+    depends_on:
+      - backend # S'assure que le service 'backend' démarre avant le 'frontend'
+    environment:
+      VITE_API_URL: http://backend:8000/api/v1 # Variable d'environnement pour que le frontend sache où trouver l'API backend
+                                                # 'backend' ici est le nom du service défini dans docker-compose.yml
+
+volumes:
+  pgdata: # Déclaration du volume persistant pour PostgreSQL
